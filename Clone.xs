@@ -103,6 +103,54 @@ is_threads_shared_tie(SV *obj)
       && strEQ(HvNAME(stash), "threads::shared::tie");
 }
 
+/* HvRITER_set/HvEITER_set are 5.9.3; on older perls xhv_riter/xhv_eiter
+ * are plain lvalue struct members reachable through HvRITER/HvEITER. */
+#ifndef HvRITER_get
+#  define HvRITER_get(hv)     HvRITER(hv)
+#endif
+#ifndef HvEITER_get
+#  define HvEITER_get(hv)     HvEITER(hv)
+#endif
+#ifndef HvRITER_set
+#  define HvRITER_set(hv, r)  (HvRITER(hv) = (r))
+#endif
+#ifndef HvEITER_set
+#  define HvEITER_set(hv, e)  (HvEITER(hv) = (e))
+#endif
+
+/* Walking a source hash with hv_iterinit()/hv_iternext() uses the hash's
+ * one and only iterator -- the same cursor each() and keys() rely on. A
+ * caller that clones a hash (or anything reaching it) from inside an
+ * each() loop over that hash would otherwise find the loop silently
+ * rewound. Snapshot the cursor before iterating, put it back after.
+ *
+ * HvLAZYDEL means HvEITER points at an entry already deleted and kept
+ * alive only for the current iteration; hv_iterinit() frees it, so there
+ * is nothing safe to restore -- keep the bucket index alone. */
+typedef struct {
+    I32 riter;
+    HE *eiter;
+} hv_cursor;
+
+static void
+hv_iterinit_saving(HV *hv, hv_cursor *saved)
+{
+    saved->riter = HvRITER_get(hv);
+    saved->eiter = HvEITER_get(hv);
+    if (saved->eiter && HvLAZYDEL(hv))
+        saved->eiter = NULL;
+    hv_iterinit(hv);
+}
+
+/* On perls with the iterator in an aux struct both setters are no-ops when
+ * there is nothing to restore, so this never allocates aux needlessly. */
+static void
+hv_iterinit_restore(HV *hv, const hv_cursor *saved)
+{
+    HvRITER_set(hv, saved->riter);
+    HvEITER_set(hv, saved->eiter);
+}
+
 static SV *
 hv_clone (SV * ref, SV * target, HV* hseen, int depth, int rdepth, AV * weakrefs)
 {
@@ -113,7 +161,9 @@ hv_clone (SV * ref, SV * target, HV* hseen, int depth, int rdepth, AV * weakrefs
 
   TRACEME(("ref = 0x%" UVxf "(%d)\n", PTR2UV(ref), SvREFCNT(ref)));
 
-  /* NULL queue: clone each value recursively (see hv_store_cloned). */
+  /* NULL queue: clone each value recursively (see hv_store_cloned).
+   * The each() iterator save/restore lives in hv_store_cloned, shared
+   * with the iterative path. */
   hv_store_cloned(self, clone, hseen, depth, rdepth, weakrefs, NULL);
 
   TRACEME(("clone = 0x%" UVxf "(%d)\n", PTR2UV(clone), SvREFCNT(clone)));
@@ -303,12 +353,13 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
 {
     HE *next;
     int recur = depth > 0 ? depth - 1 : -1;	/* see av_store_cloned */
+    hv_cursor saved;
 
     /* Pre-size the target hash to avoid incremental resizing */
     if (HvKEYS(src) > 0)
         hv_ksplit(dst, HvKEYS(src));
 
-    hv_iterinit(src);
+    hv_iterinit_saving(src, &saved);
     while ((next = hv_iternext(src))) {
         I32 klen;
         char *kpv;
@@ -329,6 +380,7 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
         hv_store(dst, kpv, klen, val,
                  HeKLEN(next) == HEf_SVKEY ? 0 : HeHASH(next));
     }
+    hv_iterinit_restore(src, &saved);
 }
 
 /* Fill every queued shell.  Tasks appended while draining are picked up
