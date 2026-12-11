@@ -1,7 +1,7 @@
 Clone - recursively copy Perl datatypes
 =======================================
 
-[![Build Status](https://github.com/garu/Clone/actions/workflows/test.yml/badge.svg)](https://github.com/garu/Clone/actions/workflows/test.yml)
+[![Build Status](https://github.com/cpan-authors/Clone/actions/workflows/test.yml/badge.svg)](https://github.com/cpan-authors/Clone/actions/workflows/test.yml)
 [![CPAN version](https://badge.fury.io/pl/Clone.svg)](https://metacpan.org/pod/Clone)
 
 ## Synopsis
@@ -187,7 +187,7 @@ Or with verbose output:
 
 Contributions are welcome! Please:
 
-1. Fork the repository on [GitHub](https://github.com/garu/Clone)
+1. Fork the repository on [GitHub](https://github.com/cpan-authors/Clone)
 2. Create a feature branch
 3. Make your changes with tests
 4. Submit a pull request
@@ -208,8 +208,8 @@ Other modules that may be of interest:
 
 ## Support
 
-* **Bug Reports and Feature Requests**: Please report bugs on [GitHub Issues](https://github.com/garu/Clone/issues)
-* **Source Code**: Available on [GitHub](https://github.com/garu/Clone)
+* **Bug Reports and Feature Requests**: Please report bugs on [GitHub Issues](https://github.com/cpan-authors/Clone/issues)
+* **Source Code**: Available on [GitHub](https://github.com/cpan-authors/Clone)
 
 COPYRIGHT
 ---------
