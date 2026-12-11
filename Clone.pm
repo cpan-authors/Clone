@@ -22,7 +22,7 @@ __END__
 Clone - recursively copy Perl datatypes
 
 =for html
-<a href="https://github.com/garu/Clone/actions/workflows/test.yml"><img src="https://github.com/garu/Clone/actions/workflows/test.yml/badge.svg" alt="Build Status"></a>
+<a href="https://github.com/cpan-authors/Clone/actions/workflows/test.yml"><img src="https://github.com/cpan-authors/Clone/actions/workflows/test.yml/badge.svg" alt="Build Status"></a>
 <a href="https://metacpan.org/pod/Clone"><img src="https://badge.fury.io/pl/Clone.svg" alt="CPAN version"></a>
 
 =head1 SYNOPSIS
@@ -302,11 +302,11 @@ L<Data::Dumper> - For debugging and inspecting data structures
 
 =item * Bug Reports and Feature Requests
 
-Please report bugs on GitHub: L<https://github.com/garu/Clone/issues>
+Please report bugs on GitHub: L<https://github.com/cpan-authors/Clone/issues>
 
 =item * Source Code
 
-The source code is available on GitHub: L<https://github.com/garu/Clone>
+The source code is available on GitHub: L<https://github.com/cpan-authors/Clone>
 
 =back
 
