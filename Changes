@@ -1,5 +1,12 @@
 Revision history for Perl module Clone
 
+0.53 (unreleased)
+  - fix: validate the second argument of clone() instead of coercing
+    it to 0, which silently returned the original instead of a copy:
+    a non-numeric or NaN depth now croaks; undef and negative depths
+    mean unlimited; values past INT_MAX are clamped rather than
+    truncated; a fractional depth between 0 and 1 counts as 1 (GH #165)
+
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
     perl-internal and XS extension magic to the clone, causing memory

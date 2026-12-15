@@ -18,7 +18,7 @@
 
 use strict;
 use warnings;
-use Test::More tests => 24;
+use Test::More tests => 29;
 use Scalar::Util qw(refaddr);
 use Clone qw(clone);
 
@@ -56,6 +56,27 @@ for my $big (2**32, 2**32 + 1, 2**40, 2**62) {
     my $c = clone($x, -2**40);
     isnt(refaddr($c->{child}), refaddr($x->{child}),
          "large negative depth: unlimited (no wrap into a small cap)");
+}
+
+# ---------------------------------------------------------------------------
+# Fractional caps between 0 and 1 must not truncate to 0 ("share").
+# SvIV(0.5) is 0, so without the clamp in clone() this is the same
+# silent-aliasing footgun as the 2**32 truncation above.
+# ---------------------------------------------------------------------------
+
+for my $frac (0.5, 0.999) {
+    my $x = nested();
+    my $c = clone($x, $frac);
+    isnt(refaddr($c), refaddr($x), "depth=$frac: returns a copy, not the original");
+    is(refaddr($c->{child}), refaddr($x->{child}),
+       "depth=$frac: counts as a cap of 1 (child shared below it)");
+}
+
+{
+    my $x = nested();
+    my $c = clone($x, 2.5);
+    isnt(refaddr($c->{child}), refaddr($x->{child}),
+         "depth=2.5: truncates to a cap of 2, still a deep copy");
 }
 
 # ---------------------------------------------------------------------------

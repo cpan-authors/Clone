@@ -1135,8 +1135,14 @@ clone(self, depth_sv=NULL)
 	        depth = -1;
 	    else if (nv > (NV)INT_MAX)		/* clamp, never wrap */
 	        depth = INT_MAX;
-	    else
+	    else {
 	        depth = (int)SvIV_nomg(depth_sv);
+	        /* A fractional cap between 0 and 1 truncates down to 0,
+	         * which means "share, don't clone" -- the very aliasing this
+	         * validation exists to prevent.  Count it as a cap of 1. */
+	        if (nv > 0 && depth == 0)
+	            depth = 1;
+	    }
 	}
 	/* Open an explicit scope so everything handed to the savestack
 	 * while cloning — hseen, weakrefs, and the references sv_clone()

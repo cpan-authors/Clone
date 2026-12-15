@@ -91,8 +91,8 @@ count incremented), so the "clone" and the original are the same thing.
 =item * C<$depth = N> (positive)
 
 Copy C<N> levels of containers, then B<share> whatever is below. Each
-hash or array traversed consumes one unit; dereferencing a reference
-does not.
+hash, array or class instance (a C<class> object, perl 5.38+) traversed
+consumes one unit; dereferencing a reference does not.
 
 =back
 
@@ -119,9 +119,10 @@ dropped from that point down and the rest is deep-copied in full
 (L<GH #154|https://github.com/garu/Clone/issues/154>).
 
 The depth must be a number: values larger than C<INT_MAX> are clamped
-rather than truncated, and anything that is not a number (or is NaN) is
-a fatal error -- a silently coerced cap of 0 would hand back the
-original instead of a copy.
+rather than truncated, a fractional value between 0 and 1 counts as a
+cap of 1 rather than truncating to 0, and anything that is not a
+number (or is NaN) is a fatal error -- a silently coerced cap of 0
+would hand back the original instead of a copy.
 
 =head1 EXAMPLES
 
@@ -276,8 +277,9 @@ So reach for C<dclone()> when you want what it uniquely offers --
 serialization, C<freeze>/C<thaw>, a form you can put on disk or on the
 wire -- rather than for speed.
 
-Those figures are one machine, one perl, one data shape. Benchmark your
-own case if it is performance-critical.
+Those figures are one machine, one perl, one data shape, measured with
+the F<bench/clone-vs-storable.pl> script shipped in the distribution.
+Benchmark your own case if it is performance-critical.
 
 =head1 CAVEATS
 

@@ -1,4 +1,5 @@
 AI_POLICY.md
+bench/clone-vs-storable.pl
 Changes
 Clone.pm
 Clone.xs
