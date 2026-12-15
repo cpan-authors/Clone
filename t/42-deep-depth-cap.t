@@ -18,7 +18,7 @@
 
 use strict;
 use warnings;
-use Test::More tests => 11;
+use Test::More tests => 12;
 use Scalar::Util qw(refaddr);
 use Clone qw(clone);
 
@@ -48,13 +48,22 @@ my $hv_down = sub { $_[0]->{next} };
 
 # Each level carries a payload in a second slot so sharing can also be
 # checked behaviourally, not just by address.
+#
+# With $sentinel, every level also carries a bare glob in a third slot.
+# A glob cannot be deep-copied, and the past-MAX_DEPTH branch of sv_clone
+# -- only that branch -- warns as it shares one, which lets the first
+# block prove its clone really crossed MAX_DEPTH (the same trick as
+# t/34-element-store-parity.t).
 sub deep_av {
+    my ($sentinel) = @_;
     my $root = [];
     my $curr = $root;
     $curr->[1] = "level 1";
+    $curr->[2] = *STDOUT if $sentinel;
     for my $i (2 .. $levels) {
         my $next = [];
         $next->[1] = "level $i";
+        $next->[2] = *STDOUT if $sentinel;
         $curr->[0] = $next;
         $curr = $next;
     }
@@ -78,8 +87,19 @@ sub deep_hv {
 # ---------------------------------------------------------------------------
 
 {
-    my $orig  = deep_av();
-    my $clone = clone($orig, $cap);
+    # The sentinels make this clone self-certifying: if the depth-limit
+    # warning never fires, the copied region stayed on the recursive
+    # path (MAX_DEPTH or the rdepth accounting changed under us) and the
+    # boundary assertions below no longer cover the iterative cloner.
+    my $orig = deep_av(1);
+    my @warnings;
+    my $clone;
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        $clone = clone($orig, $cap);
+    }
+    ok( (grep { /depth limit \(\d+\) exceeded/ } @warnings),
+        "deep array: the capped copy crossed MAX_DEPTH onto the iterative path" );
 
     is(first_shared_level($orig, $clone, $av_down), $cap + 1,
        "deep array: level $cap is copied, the one below it is shared");
@@ -109,7 +129,7 @@ sub deep_hv {
 }
 
 # ---------------------------------------------------------------------------
-# Hashes: same, through clone_fill_hv
+# Hashes: same, through hv_store_cloned
 # ---------------------------------------------------------------------------
 
 {
