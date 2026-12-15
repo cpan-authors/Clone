@@ -2,15 +2,16 @@
 
 use strict;
 use warnings;
-use Test::More tests => 5;
+use Test::More tests => 10;
 use Clone qw(clone);
 
-# hv_clone() and clone_fill_hv() call hv_iterinit() on the *source* hash to
-# walk its keys. That is the same cursor each() uses, so cloning a hash --
-# or anything that happens to contain it -- silently rewound a caller that
-# was sitting in the middle of an each() loop over it. The visible symptom
-# is keys being handed out twice (and, with a delete/insert in the loop
-# body, potentially never terminating).
+# hv_store_cloned() -- the single helper that walks the *source* hash for
+# both the recursive path and the past-MAX_DEPTH queue path -- calls
+# hv_iterinit()/hv_iternext() on that hash. That is the same cursor each()
+# uses, so cloning a hash, or anything that happens to contain it, silently
+# rewound a caller sitting in the middle of an each() loop over it. The
+# visible symptom is keys being handed out twice (and, with a delete/insert
+# in the loop body, potentially never terminating).
 
 # Walk %h with each(), cloning something mid-loop, and report every key
 # each() handed us. $make_arg builds the thing we pass to clone().
@@ -45,7 +46,8 @@ my $deep_target      = $is_limited_stack ? 2100 : 4100;
 
 {
     # Past MAX_DEPTH clone() switches to the heap work-queue cloner, which
-    # fills hashes through clone_fill_hv() -- a separate hv_iterinit() site.
+    # fills nested hashes through the same hv_store_cloned() helper (with a
+    # non-NULL queue) -- the same single hv_iterinit() site as above.
     my %inner = (a => 1, b => 2, c => 3);
     my $deep  = \%inner;
     $deep = { next => $deep } for 1 .. $deep_target;
@@ -63,3 +65,84 @@ my $deep_target      = $is_limited_stack ? 2100 : 4100;
     push @fresh, $_ while defined($_ = each %h);
     is(scalar @fresh, 4, 'a later each() walk over the cloned hash is unaffected');
 }
+
+{
+    # delete() of the key just handed out is perl's supported way to empty
+    # a hash mid-loop: the entry is unlinked but kept alive (a "lazy
+    # delete") because HvEITER still points at it -- and hv_iterinit()
+    # would free it. Cloning in that state must keep the entry alive and
+    # put it back, so the caller's loop continues right after it.
+    my %h = map { ("k$_" => $_) } 1 .. 6;
+    my @seen;
+    while (my ($k) = each %h) {
+        delete $h{$k};      # the current entry becomes a lazy delete
+        push @seen, $k;
+        clone(\%h);
+        last if @seen > 20;
+    }
+    is(scalar @seen, 6, 'clone() during a delete-during-each() loop is safe');
+    is_deeply([sort @seen], [sort map {"k$_"} 1 .. 6],
+              'every key still seen exactly once despite clone() between delete and next each()');
+}
+
+{
+    # The complementary order: clone while the entry is still live, then
+    # delete it.
+    my %h = (a => 1, b => 2, c => 3, d => 4);
+    my @seen;
+    while (my ($k) = each %h) {
+        push @seen, $k;
+        clone(\%h);
+        delete $h{$k};
+        last if @seen > 20;
+    }
+    is_deeply([sort @seen], [qw(a b c d)],
+              'clone() before a delete-during-each() delete is safe');
+}
+
+{
+    # A croak inside the walk (here: a tie's FETCH that dies on demand)
+    # must not leave the caller's iterator rewound or stuck mid-hash: the
+    # cursor goes back while the die unwinds, so each() resumes where it
+    # was. The tie tracks the position through the $last key NEXTKEY
+    # receives, exactly as pp_each resumes it after the restore.
+    my @keys = qw(a b c d);
+    my @seen;
+    my @died;
+    tie my %h, 'FetchDiesTie', \@keys;
+    my $tie = tied %h;
+    while (my ($k) = each %h) {
+        push @seen, $k;
+        $tie->{dies} = 1;
+        push @died, $k unless eval { clone(\%h); 1 };
+        $tie->{dies} = 0;
+        last if @seen > 20;
+    }
+    is_deeply(\@seen, \@keys, 'croak during the clone walk leaves the each() loop intact');
+    is_deeply(\@died, \@keys, 'the tie FETCH died on every clone (self-check)');
+}
+
+package FetchDiesTie;
+
+sub TIEHASH { my ($class, $keys) = @_; bless { keys => $keys, dies => 0 }, $class }
+
+# FIRSTKEY/NEXTKEY locate the position from the $last key each() passes,
+# so the walk stays correct whatever order the buckets hand out and even
+# after the clone's own FIRSTKEY ran in between.
+sub FIRSTKEY { my $self = shift; return $self->NEXTKEY(undef); }
+
+sub NEXTKEY {
+    my ($self, $last) = @_;
+    my $keys = $self->{keys};
+    my $start = 0;
+    if (defined $last) {
+        my $i = 0;
+        ++$i while $i < @$keys && $keys->[$i] ne $last;
+        $start = $i + 1;
+    }
+    return $start < @$keys ? $keys->[$start] : ();
+}
+
+sub FETCH { die "boom\n" if $_[0]->{dies}; return 1 }
+
+__END__

@@ -122,33 +122,114 @@ is_threads_shared_tie(SV *obj)
  * one and only iterator -- the same cursor each() and keys() rely on. A
  * caller that clones a hash (or anything reaching it) from inside an
  * each() loop over that hash would otherwise find the loop silently
- * rewound. Snapshot the cursor before iterating, put it back after.
- *
- * HvLAZYDEL means HvEITER points at an entry already deleted and kept
- * alive only for the current iteration; hv_iterinit() frees it, so there
- * is nothing safe to restore -- keep the bucket index alone. */
+ * rewound. Snapshot the cursor before iterating and put it back after --
+ * on the way back from a croak too (a dying tie FETCH longjmps straight
+ * past any explicit restore), which is why the snapshot lives on the heap
+ * and is registered with the savestack at the walk site. */
 typedef struct {
+    HV *hv;
     I32 riter;
-    HE *eiter;
+    HE *eiter;   /* NULL when the caller was not mid-each() over hv    */
+    int lazydel; /* eiter is deleted-but-alive (HvLAZYDEL, see below) */
+    int done;    /* restored on the normal path already               */
 } hv_cursor;
 
+/* Is entry still linked in one of the hash's buckets? Cloning can run
+ * arbitrary Perl code (a tie's FETCH), and that code may delete -- and
+ * free -- the very entry the saved cursor points at; putting a freed HE
+ * back would hand each() freed memory. HvARRAY/HvMAX/HeNEXT have kept
+ * the same shape since 5.8, and the scan only runs for a hash the caller
+ * was mid-each() on, so it costs nothing in the common case. */
+static int
+hv_he_linked(HV *hv, HE *entry)
+{
+    HE **array = HvARRAY(hv);
+    STRLEN i;
+
+    if (!array)
+        return 0;
+    for (i = 0; i <= HvMAX(hv); i++) {
+        HE *he;
+        for (he = array[i]; he; he = HeNEXT(he)) {
+            if (he == entry)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+/* Snapshot the cursor and reposition at the start of the hash. The eiter
+ * is detached first: hv_iterinit() would free a HvLAZYDEL eiter -- an
+ * entry the caller deleted while iterating, kept alive only for this
+ * very cursor -- and the walk's own hv_iternext() would free it as its
+ * previous entry. Detached, nothing can reach it, so it survives the
+ * walk whatever happens and goes back exactly where it was. */
 static void
 hv_iterinit_saving(HV *hv, hv_cursor *saved)
 {
+    saved->hv = hv;
     saved->riter = HvRITER_get(hv);
     saved->eiter = HvEITER_get(hv);
-    if (saved->eiter && HvLAZYDEL(hv))
-        saved->eiter = NULL;
+    saved->lazydel = saved->eiter && HvLAZYDEL(hv);
+    saved->done = 0;
+
+    if (saved->eiter) {
+        HvEITER_set(hv, NULL);
+        HvLAZYDEL_off(hv);
+    }
     hv_iterinit(hv);
 }
 
-/* On perls with the iterator in an aux struct both setters are no-ops when
- * there is nothing to restore, so this never allocates aux needlessly. */
+/* On perls with the iterator in an aux struct both setters are no-ops
+ * when there is nothing to restore, so this never allocates aux
+ * needlessly. */
 static void
-hv_iterinit_restore(HV *hv, const hv_cursor *saved)
+hv_iterinit_restore(hv_cursor *saved)
 {
+    HV *hv = saved->hv;
+
     HvRITER_set(hv, saved->riter);
-    HvEITER_set(hv, saved->eiter);
+    if (!saved->eiter) {
+        /* Not mid-each(): the pristine cursor is the saved one -- no
+         * entry, no pending lazy deletion. */
+        HvEITER_set(hv, NULL);
+        HvLAZYDEL_off(hv);
+    }
+    else if (saved->lazydel) {
+        /* Still alive: detached above, and a detached entry that is
+         * already unlinked from the hash cannot be freed mid-walk. */
+        HvEITER_set(hv, saved->eiter);
+        HvLAZYDEL_on(hv);
+    }
+    else if (hv_he_linked(hv, saved->eiter)) {
+        /* Still the entry the caller's each() last handed out. A
+         * mid-walk delete may have left HvLAZYDEL set for an entry this
+         * walk owned; leaving the flag set would make the caller's
+         * next each() free this live entry, so drop it. */
+        HvEITER_set(hv, saved->eiter);
+        HvLAZYDEL_off(hv);
+    }
+    else {
+        /* Deleted while cloning -- only a tie's FETCH running between
+         * two entries can do that -- so the freed HE must not go back.
+         * each() resumes with the next bucket. */
+        HvEITER_set(hv, NULL);
+        HvLAZYDEL_off(hv);
+    }
+    saved->done = 1;
+}
+
+/* Registered with SAVEDESTRUCTOR_X so the cursor goes back on the way
+ * out of a croak: the savestack is unwound once this C frame is gone,
+ * so the snapshot it restores must be the heap one. */
+static void
+hv_cursor_restore(pTHX_ void *p)
+{
+    hv_cursor *saved = (hv_cursor *) p;
+
+    if (!saved->done && saved->hv)
+        hv_iterinit_restore(saved);
+    Safefree(saved);
 }
 
 static SV *
@@ -353,13 +434,20 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
 {
     HE *next;
     int recur = depth > 0 ? depth - 1 : -1;	/* see av_store_cloned */
-    hv_cursor saved;
+    hv_cursor *saved;
 
     /* Pre-size the target hash to avoid incremental resizing */
     if (HvKEYS(src) > 0)
         hv_ksplit(dst, HvKEYS(src));
 
-    hv_iterinit_saving(src, &saved);
+    Newxz(saved, 1, hv_cursor);
+    /* The scope makes the restore croak-safe: a dieing tie FETCH or an
+     * unsupported-magic croak longjmps past the explicit restore below,
+     * and the savestack then puts the caller's cursor back while the
+     * error unwinds. */
+    ENTER;
+    SAVEDESTRUCTOR_X(hv_cursor_restore, saved);
+    hv_iterinit_saving(src, saved);
     while ((next = hv_iternext(src))) {
         I32 klen;
         char *kpv;
@@ -380,7 +468,8 @@ hv_store_cloned(HV *src, HV *dst, HV *hseen, int depth, int rdepth,
         hv_store(dst, kpv, klen, val,
                  HeKLEN(next) == HEf_SVKEY ? 0 : HeHASH(next));
     }
-    hv_iterinit_restore(src, &saved);
+    hv_iterinit_restore(saved);
+    LEAVE;
 }
 
 /* Fill every queued shell.  Tasks appended while draining are picked up
