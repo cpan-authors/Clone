@@ -1,4 +1,5 @@
 AI_POLICY.md
+bench/clone-vs-storable.pl
 Changes
 Clone.pm
 Clone.xs
@@ -42,6 +43,7 @@ t/30-edge-cases.t
 t/31-depth-parameter.t
 t/32-tied-mgobj-leak.t
 t/33-croak-cleanup.t
+t/33-depth-argument.t
 t/33-perl58-syntax.t
 t/34-element-store-parity.t
 t/34-stack-realloc.t
