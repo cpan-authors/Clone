@@ -113,10 +113,11 @@ shallower independent structure. Use it only when you know the shared
 part is read-only or does not outlive the copy; otherwise omit the
 argument.
 
-B<Caveat:> if the structure is deep enough for C<clone()> to fall back
-to its iterative path (see L</LIMITATIONS>), the depth limit is silently
-dropped from that point down and the rest is deep-copied in full
-(L<GH #154|https://github.com/garu/Clone/issues/154>).
+B<Caveat:> the depth limit keeps applying even when C<clone()> falls
+back to its iterative path for very deep structures (see
+L</LIMITATIONS>): levels past the limit are shared there exactly as on
+the recursive path. (Older releases dropped the limit from the fallback
+point down -- L<GH #154|https://github.com/garu/Clone/issues/154>.)
 
 =head1 EXAMPLES
 
