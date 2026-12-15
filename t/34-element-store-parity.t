@@ -52,7 +52,7 @@ sub clone_deep {
     die "deep clone failed: $@" if $@ || !defined $cloned;
 
     $crossed_max_depth = 1
-        if grep { /depth limit \(\d+\) exceeded/ } @warnings;
+        if grep { /reached depth limit \d+/ } @warnings;
 
     $cloned = $cloned->{inner} for 1 .. $DEPTH;
     return $cloned->{payload};

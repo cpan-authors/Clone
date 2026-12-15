@@ -1,5 +1,12 @@
 Revision history for Perl module Clone
 
+0.53 (unreleased)
+  - the past-depth-limit notice for values that cannot be deep-copied
+    (globs, coderefs, ...) now names the type instead of blaming the
+    limit, fires at most once per clone() call, and belongs to the
+    'recursion' warnings category ("no warnings 'recursion'" silences
+    it, "use warnings FATAL => 'recursion'" makes it fatal)
+
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
     perl-internal and XS extension magic to the clone, causing memory

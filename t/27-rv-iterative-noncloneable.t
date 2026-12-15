@@ -6,7 +6,7 @@ use Clone qw(clone);
 
 # Sharing a non-clonable leaf past MAX_DEPTH is reported once per clone()
 # call.  That is the point of this file, not a surprise -- silence it so the
-# harness output stays clean.  See t/33-depth-warning.t for its coverage.
+# harness output stays clean.  See t/42-depth-warning.t for its coverage.
 no warnings 'recursion';
 
 # Regression: rv_clone_iterative() called newSVsv() unconditionally for any

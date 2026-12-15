@@ -87,9 +87,11 @@ clone_warn_shared(pTHX_ SV *ref, HV *hseen)
     if (hv_fetch(hseen, CLONE_WARNED_KEY, CLONE_WARNED_KEYLEN, 0))
         return;
 
-    /* Set the flag before warning: a FATAL-ized warning or a dying
-     * __WARN__ handler longjmps out of here, and on re-entry (a nested
-     * clone inside the handler) we must not loop. */
+    /* Set the flag before warning so the state stays consistent if a
+     * FATAL-ized warning or a dying __WARN__ handler longjmps out of
+     * the warn.  The flag is per clone() call by construction: hseen
+     * is allocated fresh at the top of clone(), so a nested clone()
+     * inside a __WARN__ handler deduplicates against its own flag. */
     (void) hv_store(hseen, CLONE_WARNED_KEY, CLONE_WARNED_KEYLEN,
                     newSViv(1), 0);
 
