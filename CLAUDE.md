@@ -20,6 +20,7 @@ Clone.pm          # Perl wrapper, exports clone(), loads XS via XSLoader
 ppport.h          # Perl portability header (v3.68)
 Makefile.PL       # ExtUtils::MakeMaker build config (-O3 optimization)
 t/                # 20 test files (00-cow.t through 19-dualvar.t)
+dev/              # standalone repro harnesses (not shipped, kept out of MANIFEST via MANIFEST.SKIP)
 .github/workflows/test.yml  # CI: multi-version, multi-OS matrix
 ```
 

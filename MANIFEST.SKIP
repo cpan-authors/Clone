@@ -75,3 +75,4 @@ CLAUDE.md
 Clone\-.*\.gz
 ^local/
 \.claude
+^dev/                   # dev-only harnesses (e.g. dev/repro-gh14.pl), not shipped

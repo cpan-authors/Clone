@@ -23,11 +23,16 @@ use Test::More;
 BEGIN {
     plan skip_all => 'perl not built with ithreads'
         unless $Config{useithreads};
-    # Perl's own SV teardown only became iterative in 5.14; before that,
-    # *freeing* the deep structures below would blow the small stack by
-    # itself, which is indistinguishable from the regression under test.
-    plan skip_all => 'perl < 5.14 frees deep structures recursively'
-        if $] < 5.014;
+    # Perl's own SV teardown frees AVs iteratively, but before the 5.15
+    # dev series it freed hash elements recursively, so on 5.14.x
+    # freeing these deep hash chains inside a small-stack thread still
+    # segfaults (GH #14), which is indistinguishable from the
+    # regression under test.  Fixed upstream by perl commit 104d7b699c0d
+    # ("make hv freeing iterative rather than recursive"), first
+    # released in 5.16.0.  The 5.15.x dev releases already carry the
+    # fix; skipping them too is just conservatism.
+    plan skip_all => 'perl < 5.16 frees deep hash structures recursively'
+        if $] < 5.016;
     eval { require threads; 1 }
         or plan skip_all => 'threads not loadable';
 }
