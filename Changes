@@ -42,7 +42,9 @@ Revision history for Perl module Clone
     of a variable is cloned, unties that variable; clone stops copying
     the freed tie and returns a plain copy
   - fix(test): skip t/28-limited-stack.t on perl < 5.16; 5.14.x still frees
-    deep structures recursively and segfaults on a 4 MB thread stack (GH #14)
+    deep hash structures recursively and segfaults on a 4 MB thread stack
+    (GH #14; made iterative upstream by perl commit 104d7b699c0d, first
+    released in perl 5.16.0)
 
 0.52 2026-12-14 atoomic
   - security: fix CVE-2026-149919 (GHSA-2xg3-wx6v-w2jp): clone copied
